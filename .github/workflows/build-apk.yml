@@ -47,35 +47,18 @@ jobs:
           sed -i '1i apply(from = "file-picker-compile-sdk.gradle")' android/build.gradle.kts
       - name: Build release APK
         run: flutter build apk --release
-      - name: Capture Android app screenshot
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          profile: pixel_6
-          script: |
-            adb install -r "$GITHUB_WORKSPACE/pdf_master_app/build/app/outputs/flutter-apk/app-release.apk"
-            APP_ID="$(adb shell pm list packages | grep -o 'com\.afeef123[^[:space:]]*' | head -n1 | tr -d '\r')"
-            test -n "$APP_ID"
-            adb shell monkey -p "$APP_ID" 1
-            sleep 5
-            mkdir -p "$GITHUB_WORKSPACE/pdf_master_app/screenshots"
-            adb exec-out screencap -p > "$GITHUB_WORKSPACE/pdf_master_app/screenshots/home.png"
       - uses: actions/upload-artifact@v4
         with:
           name: pdf-toolbox-release-apk
-          path: |
-            pdf_master_app/build/app/outputs/flutter-apk/app-release.apk
-            pdf_master_app/screenshots/home.png
+          path: pdf_master_app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-      - name: Publish APK and screenshot as GitHub Release downloads
+      - name: Publish APK as a GitHub Release download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v1.0.${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
             pdf_master_app/build/app/outputs/flutter-apk/app-release.apk#PDF-Toolbox.apk \
-            pdf_master_app/screenshots/home.png#home-screen.png \
             --title "PDF Toolbox $TAG" \
             --notes "Install the Android APK from this release. Built automatically by GitHub Actions." \
             --target "$GITHUB_SHA"
