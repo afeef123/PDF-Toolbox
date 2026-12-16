@@ -47,6 +47,87 @@ jobs:
           sed -i '1i apply(from = "file-picker-compile-sdk.gradle")' android/build.gradle.kts
       - name: Build release APK
         run: flutter build apk --release
+      - name: Capture Android app screenshot
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            adb install -r "$GITHUB_WORKSPACE/pdf_master_app/build/app/outputs/flutter-apk/app-release.apk"
+            APP_ID="$(adb shell pm list packages | grep -o 'com\.afeef123[^[:space:]]*' | head -n1 | tr -d '\r')"
+            test -n "$APP_ID"
+            adb shell monkey -p "$APP_ID" 1
+            sleep 5
+            mkdir -p "$GITHUB_WORKSPACE/pdf_master_app/screenshots"
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/pdf_master_app/screenshots/home.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-toolbox-release-apk
+          path: |
+            pdf_master_app/build/app/outputs/flutter-apk/app-release.apk
+            pdf_master_app/screenshots/home.png
+          if-no-files-found: error
+      - name: Publish APK and screenshot as GitHub Release downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            pdf_master_app/build/app/outputs/flutter-apk/app-release.apk#PDF-Toolbox.apk \
+            pdf_master_app/screenshots/home.png#home-screen.png \
+            --title "PDF Toolbox $TAG" \
+            --notes "Install the Android APK from this release. Built automatically by GitHub Actions." \
+            --target "$GITHUB_SHA"
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pdf_master_app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract Flutter project
+        working-directory: .
+        run: unzip -q pdf_toolbox_flutter_github.zip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Initialize platform files for launcher icons
+        run: flutter create --no-pub --platforms=android,ios --project-name pdf_master_app --org com.afeef123.pdftoolbox .
+      - name: Get dependencies
+        run: flutter pub get
+      - name: Generate launcher icons
+        run: dart run flutter_launcher_icons
+      - name: Match file_picker to the Android SDK required by its dependencies
+        run: |
+          cat > android/file-picker-compile-sdk.gradle <<'GRADLE'
+          def picker = project(':file_picker')
+          picker.pluginManager.withPlugin('com.android.library') {
+              def androidComponents = picker.extensions.getByName('androidComponents')
+              androidComponents.finalizeDsl({ android ->
+                  android.compileSdk = Math.max(android.compileSdk ?: 0, 36)
+              } as org.gradle.api.Action)
+          }
+          GRADLE
+          sed -i '1i apply(from = "file-picker-compile-sdk.gradle")' android/build.gradle.kts
+      - name: Build release APK
+        run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
           name: pdf-toolbox-release-apk
