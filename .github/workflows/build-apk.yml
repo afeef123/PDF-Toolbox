@@ -27,8 +27,8 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Initialize Android platform files
-        run: flutter create --no-pub --platforms=android --project-name pdf_master_app --org com.afeef123.pdftoolbox .
+      - name: Initialize platform files for launcher icons
+        run: flutter create --no-pub --platforms=android,ios --project-name pdf_master_app --org com.afeef123.pdftoolbox .
       - name: Get dependencies
         run: flutter pub get
       - name: Generate launcher icons
