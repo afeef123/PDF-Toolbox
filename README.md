@@ -6,7 +6,7 @@ A lightweight, offline-first PDF toolbox for Android. Manage and convert documen
 
 ## Download
 
-[Download the latest Android APK](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/PDF-Toolbox.apk)
+[Download the latest Android APK](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/app-release.apk)
 
 ## Features
 
@@ -21,7 +21,7 @@ A lightweight, offline-first PDF toolbox for Android. Manage and convert documen
 ## Install
 
 1. Download the APK on your Android device.
-2. Open PDF-Toolbox.apk and follow Android's install prompt.
+2. Open the downloaded app-release.apk and follow Android's install prompt.
 
 ## Build from source
 
