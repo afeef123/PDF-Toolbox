@@ -1,25 +1,42 @@
-name: pdf_master_app
-description: 100% offline Android & iOS PDF utility app (no internet permission required).
-publish_to: 'none'
-version: 1.0.0+1
+name: Build Android APK
 
-environment:
-  sdk: '>=3.3.0 <4.0.0'
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
 
-dependencies:
-  flutter:
-    sdk: flutter
-  pdf: ^3.11.1
-  syncfusion_flutter_pdf: ^35.2.17
-  image_picker: ^1.1.2
-  file_picker: ^8.1.4
-  path_provider: ^2.1.5
-  share_plus: ^10.1.2
+permissions:
+  contents: read
 
-dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  flutter_lints: ^4.0.0
-
-flutter:
-  uses-material-design: true
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pdf_master_app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract Flutter project
+        working-directory: .
+        run: unzip -q pdf_toolbox_flutter_github.zip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Initialize Android platform files
+        run: flutter create --no-pub --platforms=android --project-name pdf_master_app --org com.afeef123.pdftoolbox .
+      - name: Get dependencies
+        run: flutter pub get
+      - name: Generate launcher icons
+        run: dart run flutter_launcher_icons
+      - name: Build release APK
+        run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-toolbox-release-apk
+          path: pdf_master_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
