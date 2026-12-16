@@ -2,13 +2,11 @@
 
 [![Build Android APK](https://github.com/afeef123/PDF-Toolbox/actions/workflows/build-apk.yml/badge.svg?branch=main)](https://github.com/afeef123/PDF-Toolbox/actions/workflows/build-apk.yml)
 
-A lightweight, offline-first PDF toolbox for Android. Work with documents directly on your device; the app does not need an internet permission.
+A lightweight, offline-first PDF toolbox for Android. Manage and convert documents directly on your device; the app does not need internet access.
 
-[⬇️ Download the latest Android APK](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/PDF-Toolbox.apk)
+## Download
 
-## App screenshot
-
-![PDF Toolbox home screen](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/home-screen.png)
+[Download the latest Android APK](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/PDF-Toolbox.apk)
 
 ## Features
 
@@ -22,12 +20,12 @@ A lightweight, offline-first PDF toolbox for Android. Work with documents direct
 
 ## Install
 
-1. Download the APK from the button above on your Android device.
-2. Open the downloaded `PDF-Toolbox.apk` and follow Android's install prompt.
+1. Download the APK on your Android device.
+2. Open PDF-Toolbox.apk and follow Android's install prompt.
 
 ## Build from source
 
-The Flutter source project is in [`pdf_toolbox_flutter_github.zip`](pdf_toolbox_flutter_github.zip). The GitHub Actions workflow builds the Android APK and captures the home-screen preview.
+The Flutter source project is in [pdf_toolbox_flutter_github.zip](pdf_toolbox_flutter_github.zip). GitHub Actions builds the Android release APK automatically.
 
 ## Privacy
 
