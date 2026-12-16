@@ -58,7 +58,7 @@ jobs:
         run: |
           TAG="v1.0.${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
-            pdf_master_app/build/app/outputs/flutter-apk/app-release.apk#PDF-Toolbox.apk \
+            build/app/outputs/flutter-apk/app-release.apk#PDF-Toolbox.apk \
             --title "PDF Toolbox $TAG" \
             --notes "Install the Android APK from this release. Built automatically by GitHub Actions." \
             --target "$GITHUB_SHA"
