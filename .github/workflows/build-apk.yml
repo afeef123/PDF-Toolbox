@@ -33,6 +33,18 @@ jobs:
         run: flutter pub get
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
+      - name: Match file_picker to the Android SDK required by its dependencies
+        run: |
+          cat > android/file-picker-compile-sdk.gradle <<'GRADLE'
+          def picker = project(':file_picker')
+          picker.pluginManager.withPlugin('com.android.library') {
+              def androidComponents = picker.extensions.getByName('androidComponents')
+              androidComponents.finalizeDsl({ android ->
+                  android.compileSdk = Math.max(android.compileSdk ?: 0, 36)
+              } as org.gradle.api.Action)
+          }
+          GRADLE
+          sed -i '1i apply(from = "file-picker-compile-sdk.gradle")' android/build.gradle.kts
       - name: Build release APK
         run: flutter build apk --release
       - uses: actions/upload-artifact@v4
