@@ -8,6 +8,12 @@ Create, edit and share PDFs offline on Android. Combine photos into one document
 
 [Download the latest Android APK for ARM64](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/app-arm64-v8a-release.apk)
 
+## Screenshots
+
+| Home | About PDF Toolbox |
+| :---: | :---: |
+| <img src="./pdf-toolbox-home.webp" width="280" alt="PDF Toolbox home screen with seven document tools"> | <img src="./pdf-toolbox-about.webp" width="280" alt="About screen with supported file formats"> |
+
 ## Document tools
 
 - Convert JPG, PNG and HEIC images to PDF
