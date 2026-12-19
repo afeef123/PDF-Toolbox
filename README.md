@@ -2,13 +2,13 @@
 
 [![Build Android APK](https://github.com/afeef123/PDF-Toolbox/actions/workflows/build-apk.yml/badge.svg?branch=main)](https://github.com/afeef123/PDF-Toolbox/actions/workflows/build-apk.yml)
 
-A lightweight, offline-first PDF toolbox for Android. Manage and convert documents directly on your device; the app does not need internet access.
+Create, edit and share PDFs offline on Android. Combine photos into one document, extract selected pages or reduce the file size before sharing.
 
 ## Download
 
-[Download the latest Android APK](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/app-release.apk)
+[Download the latest Android APK for ARM64](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/app-arm64-v8a-release.apk)
 
-## Features
+## Document tools
 
 - Convert JPG, PNG and HEIC images to PDF
 - Convert text, CSV and Markdown files to PDF
@@ -21,7 +21,7 @@ A lightweight, offline-first PDF toolbox for Android. Manage and convert documen
 ## Install
 
 1. Download the APK on your Android device.
-2. Open the downloaded app-release.apk and follow Android's install prompt.
+2. Open the downloaded app-arm64-v8a-release.apk and follow Android's install prompt.
 
 ## Build from source
 
@@ -30,3 +30,7 @@ The Flutter source project is in [pdf_toolbox_flutter_github.zip](pdf_toolbox_fl
 ## Privacy
 
 PDF processing is performed locally on your device. The app does not request internet access.
+
+---
+
+[More apps by Muhammed Afeef](https://github.com/afeef123) · [Report an issue](https://github.com/afeef123/PDF-Toolbox/issues)
