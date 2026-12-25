@@ -45,23 +45,65 @@ jobs:
           import io.flutter.plugin.common.MethodChannel
           import java.io.File
           import java.io.FileOutputStream
+          import java.util.concurrent.Executors
 
           class MainActivity : FlutterFragmentActivity() {
               private val channelName = "com.afeef123.pdftoolbox/open_pdf"
+              private val executor = Executors.newSingleThreadExecutor()
+              private val lock = Any()
               private var initialPdfPayload: Map<String, String>? = null
+              private var isInitialPdfLoading: Boolean = false
+              private var pendingInitialPdfResult: MethodChannel.Result? = null
               private var methodChannel: MethodChannel? = null
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  initialPdfPayload = extractPdfFromIntent(intent)
+                  val currentIntent = intent
+                  if (savedInstanceState == null && currentIntent?.action == Intent.ACTION_VIEW && currentIntent.data != null) {
+                      synchronized(lock) {
+                          isInitialPdfLoading = true
+                      }
+                      executor.execute {
+                          val payload = extractPdfFromIntent(currentIntent)
+                          runOnUiThread {
+                              if (isDestroyed) return@runOnUiThread
+                              val pending: MethodChannel.Result?
+                              synchronized(lock) {
+                                  isInitialPdfLoading = false
+                                  pending = pendingInitialPdfResult
+                                  pendingInitialPdfResult = null
+                                  if (pending == null) {
+                                      initialPdfPayload = payload
+                                  }
+                              }
+                              pending?.success(payload)
+                          }
+                      }
+                  }
               }
 
               override fun onNewIntent(intent: Intent) {
                   super.onNewIntent(intent)
                   setIntent(intent)
-                  val payload = extractPdfFromIntent(intent)
-                  if (payload != null) {
-                      methodChannel?.invokeMethod("onOpenPdf", payload)
+                  if (intent.action != Intent.ACTION_VIEW || intent.data == null) return
+                  if (isDestroyed || executor.isShutdown) return
+                  try {
+                      executor.execute {
+                          val payload = extractPdfFromIntent(intent) ?: return@execute
+                          runOnUiThread {
+                              if (isDestroyed) return@runOnUiThread
+                              val channel = methodChannel
+                              if (channel != null) {
+                                  channel.invokeMethod("onOpenPdf", payload)
+                              } else {
+                                  synchronized(lock) {
+                                      initialPdfPayload = payload
+                                  }
+                              }
+                          }
+                      }
+                  } catch (_: Exception) {
+                      // Activity shutting down
                   }
               }
 
@@ -70,32 +112,97 @@ jobs:
                   methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
                   methodChannel?.setMethodCallHandler { call, result ->
                       if (call.method == "getInitialPdf") {
-                          result.success(initialPdfPayload)
-                          initialPdfPayload = null
+                          val payloadToSend: Map<String, String>?
+                          val stillLoading: Boolean
+                          synchronized(lock) {
+                              stillLoading = isInitialPdfLoading
+                              if (stillLoading) {
+                                  pendingInitialPdfResult?.success(null)
+                                  pendingInitialPdfResult = result
+                                  payloadToSend = null
+                              } else {
+                                  payloadToSend = initialPdfPayload
+                                  initialPdfPayload = null
+                              }
+                          }
+                          if (!stillLoading) {
+                              result.success(payloadToSend)
+                          }
                       } else {
                           result.notImplemented()
                       }
                   }
               }
 
+              override fun onDestroy() {
+                  synchronized(lock) {
+                      pendingInitialPdfResult = null
+                  }
+                  methodChannel?.setMethodCallHandler(null)
+                  methodChannel = null
+                  executor.shutdownNow()
+                  super.onDestroy()
+              }
+
               private fun extractPdfFromIntent(intent: Intent?): Map<String, String>? {
                   if (intent?.action != Intent.ACTION_VIEW) return null
                   val uri: Uri = intent.data ?: return null
+                  var tmpFile: File? = null
+                  var partialOutFile: File? = null
                   return try {
                       var name = "document.pdf"
-                      contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                          if (c.moveToFirst()) {
-                              val col = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                              if (col >= 0 && !c.isNull(col)) name = c.getString(col)
+                      try {
+                          contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                              if (c.moveToFirst()) {
+                                  val col = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                  if (col >= 0 && !c.isNull(col)) {
+                                      val queried = c.getString(col)
+                                      if (!queried.isNullOrBlank()) name = queried
+                                  }
+                              }
                           }
+                      } catch (_: Exception) {
+                          // Fall back to default filename if provider restricts DISPLAY_NAME query
                       }
-                      val safeName = name.replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+                      var baseSafe = name.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim()
+                      if (baseSafe.isEmpty()) baseSafe = "document"
+                      if (baseSafe.length > 100) {
+                          baseSafe = baseSafe.substring(baseSafe.length - 100)
+                      }
+                      val safeName = if (baseSafe.lowercase().endsWith(".pdf")) baseSafe else "\$baseSafe.pdf"
                       val outFile = File(cacheDir, "opened_\${System.currentTimeMillis()}_\$safeName")
-                      contentResolver.openInputStream(uri)?.use { input ->
-                          FileOutputStream(outFile).use { output -> input.copyTo(output) }
-                      } ?: return null
-                      mapOf("path" to outFile.absolutePath, "name" to name)
+                      val stagingFile = File("\${outFile.path}.tmp")
+                      tmpFile = stagingFile
+
+                      val copied = contentResolver.openInputStream(uri)?.use { input ->
+                          FileOutputStream(stagingFile).use { output ->
+                              input.copyTo(output)
+                              output.fd.sync()
+                          }
+                          true
+                      } ?: false
+
+                      if (!copied || stagingFile.length() <= 0L) {
+                          stagingFile.delete()
+                          return null
+                      }
+                      if (!stagingFile.renameTo(outFile)) {
+                          partialOutFile = outFile
+                          stagingFile.copyTo(outFile, overwrite = true)
+                          partialOutFile = null
+                          stagingFile.delete()
+                      }
+                      tmpFile = null
+                      mapOf("path" to outFile.absolutePath, "name" to safeName)
                   } catch (_: Exception) {
+                      try {
+                          tmpFile?.delete()
+                      } catch (_: Exception) {
+                      }
+                      try {
+                          partialOutFile?.delete()
+                      } catch (_: Exception) {
+                      }
                       null
                   }
               }
