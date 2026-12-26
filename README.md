@@ -2,11 +2,13 @@
 
 [![Build Android APK](https://github.com/afeef123/PDF-Toolbox/actions/workflows/build-apk.yml/badge.svg?branch=main)](https://github.com/afeef123/PDF-Toolbox/actions/workflows/build-apk.yml)
 
-Create, edit and share PDFs offline on Android. Combine photos into one document, extract selected pages or reduce the file size before sharing.
+Create, edit, and share PDFs offline on Android. Convert photos or text into a PDF, combine documents, extract selected pages, or reduce a file's size before sharing.
 
 ## Download
 
-[Download the latest Android APK for ARM64](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/app-arm64-v8a-release.apk)
+[**Download the latest Android APK (ARM64)**](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/app-arm64-v8a-release.apk) · [Release notes and files](https://github.com/afeef123/PDF-Toolbox/releases/latest)
+
+The APK supports ARM64 (`arm64-v8a`) Android devices.
 
 ## Screenshots
 
@@ -27,11 +29,11 @@ Create, edit and share PDFs offline on Android. Combine photos into one document
 ## Install
 
 1. Download the APK on your Android device.
-2. Open the downloaded app-arm64-v8a-release.apk and follow Android's install prompt.
+2. Open `app-arm64-v8a-release.apk` and follow Android’s install prompt.
 
 ## Build from source
 
-The Flutter source project is in [pdf_toolbox_flutter_github.zip](pdf_toolbox_flutter_github.zip). GitHub Actions builds the Android release APK automatically.
+Extract [`pdf_toolbox_flutter_github.zip`](./pdf_toolbox_flutter_github.zip) to open the Flutter project. The [Android build workflow](https://github.com/afeef123/PDF-Toolbox/actions/workflows/build-apk.yml) documents the JDK 21 and Flutter stable setup, platform configuration, launcher icon generation, and ARM64 packaging.
 
 ## Privacy
 
