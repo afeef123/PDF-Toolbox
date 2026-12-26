@@ -1,14 +1,18 @@
+<div align="center">
+
 # PDF Toolbox
 
-[![Build Android APK](https://github.com/afeef123/PDF-Toolbox/actions/workflows/build-apk.yml/badge.svg?branch=main)](https://github.com/afeef123/PDF-Toolbox/actions/workflows/build-apk.yml)
+**Create, edit, and share PDFs offline on Android.**
+
+Flutter · Offline PDF tools
+
+[![Download ARM64 APK](https://img.shields.io/badge/Download_APK-ARM64-087D83?style=for-the-badge&logo=android&logoColor=white)](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/app-arm64-v8a-release.apk)
+
+[Release notes](https://github.com/afeef123/PDF-Toolbox/releases/latest) · [Report a bug](https://github.com/afeef123/PDF-Toolbox/issues/new)
+
+</div>
 
 Create, edit, and share PDFs offline on Android. Convert photos or text into a PDF, combine documents, extract selected pages, or reduce a file's size before sharing.
-
-## Download
-
-[**Download the latest Android APK (ARM64)**](https://github.com/afeef123/PDF-Toolbox/releases/latest/download/app-arm64-v8a-release.apk) · [Release notes and files](https://github.com/afeef123/PDF-Toolbox/releases/latest)
-
-The APK supports ARM64 (`arm64-v8a`) Android devices.
 
 ## Screenshots
 
