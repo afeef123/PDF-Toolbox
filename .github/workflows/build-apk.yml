@@ -15,11 +15,11 @@ jobs:
       run:
         working-directory: pdf_master_app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Extract Flutter project
         working-directory: .
         run: unzip -oq pdf_toolbox_flutter_github.zip
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -33,12 +33,23 @@ jobs:
         run: |
           MAIN_KT=$(find android/app/src/main/kotlin -name "MainActivity.kt" | head -n 1)
           PKG_LINE=$(head -n 1 "$MAIN_KT")
-          cat > "$MAIN_KT" <<KOTLIN
-          $PKG_LINE
+          printf '%s\n' "$PKG_LINE" > "$MAIN_KT"
+          cat >> "$MAIN_KT" <<'KOTLIN'
 
           import android.content.Intent
+          import android.graphics.Bitmap
+          import android.graphics.BitmapFactory
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.ColorMatrix
+          import android.graphics.ColorMatrixColorFilter
+          import android.graphics.Matrix
+          import android.graphics.Paint
+          import android.graphics.pdf.PdfRenderer
+          import android.media.ExifInterface
           import android.net.Uri
           import android.os.Bundle
+          import android.os.ParcelFileDescriptor
           import android.provider.OpenableColumns
           import io.flutter.embedding.android.FlutterFragmentActivity
           import io.flutter.embedding.engine.FlutterEngine
@@ -46,15 +57,21 @@ jobs:
           import java.io.File
           import java.io.FileOutputStream
           import java.util.concurrent.Executors
+          import kotlin.math.max
+          import kotlin.math.min
+          import kotlin.math.roundToInt
 
           class MainActivity : FlutterFragmentActivity() {
               private val channelName = "com.afeef123.pdftoolbox/open_pdf"
+              private val nativeToolsChannelName = "com.afeef123.pdftoolbox/native_tools"
               private val executor = Executors.newSingleThreadExecutor()
+              private val toolsExecutor = Executors.newSingleThreadExecutor()
               private val lock = Any()
               private var initialPdfPayload: Map<String, String>? = null
               private var isInitialPdfLoading: Boolean = false
               private var pendingInitialPdfResult: MethodChannel.Result? = null
               private var methodChannel: MethodChannel? = null
+              private var toolsChannel: MethodChannel? = null
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
@@ -132,6 +149,72 @@ jobs:
                           result.notImplemented()
                       }
                   }
+
+                  toolsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, nativeToolsChannelName)
+                  toolsChannel?.setMethodCallHandler { call, result ->
+                      if (isDestroyed || toolsExecutor.isShutdown) {
+                          result.error("UNAVAILABLE", "Activity is closing.", null)
+                          return@setMethodCallHandler
+                      }
+                      when (call.method) {
+                          "renderPdfToImages" -> {
+                              val path = call.argument<String>("path")
+                              val outputDir = call.argument<String>("outputDir")
+                              val format = (call.argument<String>("format") ?: "png").lowercase()
+                              val scale = (call.argument<Number>("scale")?.toDouble() ?: 2.0).coerceIn(1.0, 3.0)
+                              val startPage = call.argument<Int>("startPage")
+                              val endPage = call.argument<Int>("endPage")
+                              if (path.isNullOrBlank() || outputDir.isNullOrBlank()) {
+                                  result.error("INVALID_ARGS", "Missing path or output directory.", null)
+                                  return@setMethodCallHandler
+                              }
+                              toolsExecutor.execute {
+                                  try {
+                                      val outputs = renderPdfToImages(path, outputDir, format, scale, startPage, endPage)
+                                      runOnUiThread {
+                                          if (!isDestroyed) result.success(outputs)
+                                      }
+                                  } catch (_: SecurityException) {
+                                      runOnUiThread {
+                                          if (!isDestroyed) {
+                                              result.error("PASSWORD_PROTECTED", "PDF is password-protected.", null)
+                                          }
+                                      }
+                                  } catch (e: Exception) {
+                                      runOnUiThread {
+                                          if (!isDestroyed) {
+                                              result.error("RENDER_FAILED", e.message ?: "Could not render PDF pages.", null)
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                          "enhanceScanImage" -> {
+                              val path = call.argument<String>("path")
+                              val mode = (call.argument<String>("mode") ?: "enhance").lowercase()
+                              val autoTrim = call.argument<Boolean>("autoTrim") ?: false
+                              if (path.isNullOrBlank()) {
+                                  result.error("INVALID_ARGS", "Missing image path.", null)
+                                  return@setMethodCallHandler
+                              }
+                              toolsExecutor.execute {
+                                  try {
+                                      val outPath = enhanceScanImage(path, mode, autoTrim)
+                                      runOnUiThread {
+                                          if (!isDestroyed) result.success(outPath)
+                                      }
+                                  } catch (e: Exception) {
+                                      runOnUiThread {
+                                          if (!isDestroyed) {
+                                              result.error("ENHANCE_FAILED", e.message ?: "Could not enhance image.", null)
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                          else -> result.notImplemented()
+                      }
+                  }
               }
 
               override fun onDestroy() {
@@ -140,8 +223,317 @@ jobs:
                   }
                   methodChannel?.setMethodCallHandler(null)
                   methodChannel = null
+                  toolsChannel?.setMethodCallHandler(null)
+                  toolsChannel = null
                   executor.shutdownNow()
+                  toolsExecutor.shutdownNow()
                   super.onDestroy()
+              }
+
+              private fun renderPdfToImages(
+                  inputPath: String,
+                  outputDir: String,
+                  format: String,
+                  scale: Double,
+                  startPageArg: Int?,
+                  endPageArg: Int?
+              ): List<String> {
+                  val inFile = File(inputPath)
+                  if (!inFile.exists()) {
+                      throw IllegalArgumentException("PDF file not found.")
+                  }
+                  val outDirFile = File(outputDir)
+                  if (!outDirFile.exists()) outDirFile.mkdirs()
+
+                  val rawBase = inFile.nameWithoutExtension
+                      .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                      .trim('_')
+                      .ifEmpty { "pdf" }
+                  val baseName = if (rawBase.length > 48) rawBase.substring(0, 48) else rawBase
+                  val isJpg = format == "jpg" || format == "jpeg"
+                  val ext = if (isJpg) "jpg" else "png"
+                  val compressFmt = if (isJpg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG
+                  val quality = if (isJpg) 92 else 100
+                  val created = mutableListOf<String>()
+
+                  var pfd: ParcelFileDescriptor? = null
+                  var renderer: PdfRenderer? = null
+                  try {
+                      pfd = ParcelFileDescriptor.open(inFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                      renderer = PdfRenderer(pfd)
+                      val total = renderer.pageCount
+                      if (total <= 0) {
+                          throw IllegalStateException("PDF has no pages.")
+                      }
+                      val firstIdx = ((startPageArg ?: 1) - 1).coerceIn(0, total - 1)
+                      val lastIdx = ((endPageArg ?: total) - 1).coerceIn(firstIdx, total - 1)
+                      val maxEdge = 2400.0
+                      val ts = System.currentTimeMillis()
+
+                      for (idx in firstIdx..lastIdx) {
+                          var page: PdfRenderer.Page? = null
+                          var bitmap: Bitmap? = null
+                          var staging: File? = null
+                          try {
+                              page = renderer.openPage(idx)
+                              var w = max(1.0, page.width * scale)
+                              var h = max(1.0, page.height * scale)
+                              val longest = max(w, h)
+                              if (longest > maxEdge) {
+                                  val ratio = maxEdge / longest
+                                  w *= ratio
+                                  h *= ratio
+                              }
+                              bitmap = Bitmap.createBitmap(w.roundToInt(), h.roundToInt(), Bitmap.Config.ARGB_8888)
+                              val canvas = Canvas(bitmap)
+                              canvas.drawColor(Color.WHITE)
+                              page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                              val pageTag = String.format("%03d", idx + 1)
+                              val target = File(outDirFile, "${baseName}_p${pageTag}_$ts.$ext")
+                              staging = File("${target.path}.tmp")
+                              FileOutputStream(staging).use { out ->
+                                  bitmap.compress(compressFmt, quality, out)
+                                  out.fd.sync()
+                              }
+                              if (!staging.renameTo(target)) {
+                                  staging.copyTo(target, overwrite = true)
+                                  staging.delete()
+                              }
+                              staging = null
+                              created.add(target.absolutePath)
+                          } finally {
+                              try {
+                                  staging?.delete()
+                              } catch (_: Exception) {
+                              }
+                              bitmap?.recycle()
+                              page?.close()
+                          }
+                      }
+                  } finally {
+                      try {
+                          renderer?.close()
+                      } catch (_: Exception) {
+                      }
+                      try {
+                          pfd?.close()
+                      } catch (_: Exception) {
+                      }
+                  }
+                  return created
+              }
+
+              private fun enhanceScanImage(path: String, mode: String, autoTrim: Boolean): String {
+                  val srcFile = File(path)
+                  if (!srcFile.exists()) throw IllegalArgumentException("Image not found.")
+
+                  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                  BitmapFactory.decodeFile(path, bounds)
+                  val rawMax = max(bounds.outWidth, bounds.outHeight)
+                  var sample = 1
+                  while (rawMax / sample > 2800) {
+                      sample *= 2
+                  }
+
+                  val decoded = BitmapFactory.decodeFile(
+                      path,
+                      BitmapFactory.Options().apply { inSampleSize = sample }
+                  ) ?: throw IllegalStateException("Could not decode image.")
+
+                  var oriented: Bitmap = decoded
+                  var working: Bitmap? = null
+                  var filtered: Bitmap? = null
+                  var staging: File? = null
+                  try {
+                      val rotation = try {
+                          when (ExifInterface(path).getAttributeInt(
+                              ExifInterface.TAG_ORIENTATION,
+                              ExifInterface.ORIENTATION_NORMAL
+                          )) {
+                              ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                              ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                              ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                              else -> 0f
+                          }
+                      } catch (_: Exception) {
+                          0f
+                      }
+
+                      if (rotation != 0f) {
+                          val m = Matrix().apply { postRotate(rotation) }
+                          oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
+                          if (oriented != decoded) decoded.recycle()
+                      }
+
+                      working = if (autoTrim) trimDarkBordersSafe(oriented) else oriented
+                      val baseBmp = working
+
+                      if (mode == "original") {
+                          filtered = baseBmp
+                      } else {
+                          filtered = Bitmap.createBitmap(baseBmp.width, baseBmp.height, Bitmap.Config.ARGB_8888)
+                          val canvas = Canvas(filtered)
+                          val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                          paint.colorFilter = ColorMatrixColorFilter(buildScanColorMatrix(mode))
+                          canvas.drawBitmap(baseBmp, 0f, 0f, paint)
+                      }
+
+                      val outFile = File(cacheDir, "scan_enh_${System.currentTimeMillis()}_${(Math.random() * 9999).toInt()}.jpg")
+                      staging = File("${outFile.path}.tmp")
+                      FileOutputStream(staging).use { out ->
+                          filtered.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                          out.fd.sync()
+                      }
+                      if (!staging.renameTo(outFile)) {
+                          staging.copyTo(outFile, overwrite = true)
+                          staging.delete()
+                      }
+                      staging = null
+                      return outFile.absolutePath
+                  } finally {
+                      try {
+                          staging?.delete()
+                      } catch (_: Exception) {
+                      }
+                      if (filtered != null && filtered != working && filtered != oriented) filtered.recycle()
+                      if (working != null && working != oriented) working.recycle()
+                      if (!oriented.isRecycled) oriented.recycle()
+                  }
+              }
+
+              private fun buildScanColorMatrix(mode: String): ColorMatrix {
+                  return when (mode) {
+                      "grayscale" -> {
+                          val cm = ColorMatrix()
+                          cm.setSaturation(0f)
+                          val contrast = 1.24f
+                          val translate = (-0.5f * contrast + 0.5f) * 255f + 12f
+                          val c = ColorMatrix(
+                              floatArrayOf(
+                                  contrast, 0f, 0f, 0f, translate,
+                                  0f, contrast, 0f, 0f, translate,
+                                  0f, 0f, contrast, 0f, translate,
+                                  0f, 0f, 0f, 1f, 0f
+                              )
+                          )
+                          cm.postConcat(c)
+                          cm
+                      }
+                      "bw" -> {
+                          val cm = ColorMatrix()
+                          cm.setSaturation(0f)
+                          val contrast = 2.35f
+                          val translate = -175f
+                          val c = ColorMatrix(
+                              floatArrayOf(
+                                  contrast, 0f, 0f, 0f, translate,
+                                  0f, contrast, 0f, 0f, translate,
+                                  0f, 0f, contrast, 0f, translate,
+                                  0f, 0f, 0f, 1f, 0f
+                              )
+                          )
+                          cm.postConcat(c)
+                          cm
+                      }
+                      else -> {
+                          // "enhance" — brighter paper, crisp dark ink, subtle saturation boost
+                          val cm = ColorMatrix()
+                          cm.setSaturation(1.08f)
+                          val contrast = 1.26f
+                          val translate = (-0.5f * contrast + 0.5f) * 255f + 16f
+                          val c = ColorMatrix(
+                              floatArrayOf(
+                                  contrast, 0f, 0f, 0f, translate,
+                                  0f, contrast, 0f, 0f, translate,
+                                  0f, 0f, contrast, 0f, translate,
+                                  0f, 0f, 0f, 1f, 0f
+                              )
+                          )
+                          cm.postConcat(c)
+                          cm
+                      }
+                  }
+              }
+
+              /**
+               * Conservative border trim: removes dark desk/table margins around a bright document.
+               * Falls back to original bitmap if edges are ambiguous or crop would remove too much.
+               */
+              private fun trimDarkBordersSafe(bmp: Bitmap): Bitmap {
+                  val w = bmp.width
+                  val h = bmp.height
+                  if (w < 200 || h < 200) return bmp
+
+                  val stepX = max(1, w / 48)
+                  val stepY = max(1, h / 48)
+                  val samples = ArrayList<Int>(48 * 48)
+                  var y = stepY
+                  while (y < h - stepY) {
+                      var x = stepX
+                      while (x < w - stepX) {
+                          val p = bmp.getPixel(x, y)
+                          val lum = (Color.red(p) * 30 + Color.green(p) * 59 + Color.blue(p) * 11) / 100
+                          samples.add(lum)
+                          x += stepX
+                      }
+                      y += stepY
+                  }
+                  if (samples.isEmpty()) return bmp
+                  samples.sort()
+                  val p75 = samples[(samples.size * 0.75).toInt().coerceIn(0, samples.size - 1)]
+                  val threshold = (p75 * 0.70).toInt().coerceIn(70, 180)
+
+                  fun rowBrightRatio(rowY: Int): Double {
+                      var bright = 0
+                      var total = 0
+                      var x = 0
+                      while (x < w) {
+                          val p = bmp.getPixel(x, rowY)
+                          val lum = (Color.red(p) * 30 + Color.green(p) * 59 + Color.blue(p) * 11) / 100
+                          if (lum >= threshold) bright++
+                          total++
+                          x += stepX
+                      }
+                      return if (total == 0) 1.0 else bright.toDouble() / total
+                  }
+
+                  fun colBrightRatio(colX: Int): Double {
+                      var bright = 0
+                      var total = 0
+                      var ry = 0
+                      while (ry < h) {
+                          val p = bmp.getPixel(colX, ry)
+                          val lum = (Color.red(p) * 30 + Color.green(p) * 59 + Color.blue(p) * 11) / 100
+                          if (lum >= threshold) bright++
+                          total++
+                          ry += stepY
+                      }
+                      return if (total == 0) 1.0 else bright.toDouble() / total
+                  }
+
+                  val maxTrimX = (w * 0.25).toInt()
+                  val maxTrimY = (h * 0.25).toInt()
+                  var top = 0
+                  while (top < maxTrimY && rowBrightRatio(top) < 0.45) top += stepY
+                  var bottom = h - 1
+                  while (bottom > h - 1 - maxTrimY && rowBrightRatio(bottom) < 0.45) bottom -= stepY
+                  var left = 0
+                  while (left < maxTrimX && colBrightRatio(left) < 0.45) left += stepX
+                  var right = w - 1
+                  while (right > w - 1 - maxTrimX && colBrightRatio(right) < 0.45) right -= stepX
+
+                  val cropW = right - left
+                  val cropH = bottom - top
+                  val areaRatio = (cropW.toDouble() * cropH.toDouble()) / (w.toDouble() * h.toDouble())
+                  if (cropW <= 0 || cropH <= 0 || areaRatio < 0.48 || areaRatio > 0.96) {
+                      return bmp
+                  }
+                  val safeLeft = left.coerceIn(0, w - 1)
+                  val safeTop = top.coerceIn(0, h - 1)
+                  val safeW = min(cropW, w - safeLeft)
+                  val safeH = min(cropH, h - safeTop)
+                  return Bitmap.createBitmap(bmp, safeLeft, safeTop, safeW, safeH)
               }
 
               private fun extractPdfFromIntent(intent: Intent?): Map<String, String>? {
@@ -169,9 +561,9 @@ jobs:
                       if (baseSafe.length > 100) {
                           baseSafe = baseSafe.substring(baseSafe.length - 100)
                       }
-                      val safeName = if (baseSafe.lowercase().endsWith(".pdf")) baseSafe else "\$baseSafe.pdf"
-                      val outFile = File(cacheDir, "opened_\${System.currentTimeMillis()}_\$safeName")
-                      val stagingFile = File("\${outFile.path}.tmp")
+                      val safeName = if (baseSafe.lowercase().endsWith(".pdf")) baseSafe else "$baseSafe.pdf"
+                      val outFile = File(cacheDir, "opened_${System.currentTimeMillis()}_$safeName")
+                      val stagingFile = File("${outFile.path}.tmp")
                       tmpFile = stagingFile
 
                       val copied = contentResolver.openInputStream(uri)?.use { input ->
@@ -214,7 +606,7 @@ jobs:
         run: dart run flutter_launcher_icons
       - name: Build release APK (split per ABI for smaller size)
         run: flutter build apk --release --split-per-abi --dart-define=APP_VERSION=1.1.${GITHUB_RUN_NUMBER}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: pdf-toolbox-release-apk
           path: pdf_master_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk

@@ -22,13 +22,23 @@ Create, edit, and share PDFs offline on Android. Convert photos or text into a P
 
 ## Document tools
 
+### Core tools
 - Convert JPG, PNG and HEIC images to PDF
-- Convert text, CSV and Markdown files to PDF
+- Batch convert TXT, MD, CSV, JSON and LOG files to PDF
 - Protect PDFs with a password, or unlock a PDF with its password
-- Merge multiple PDF files
-- Split a PDF by page range
-- Compress PDF files
-- Share finished PDFs from your device
+- Merge multiple PDF files & split by page range
+- Compress PDF files with size estimates
+- Share or save finished PDFs from your device
+
+### Advanced tools (15)
+- **Built-in PDF Reader** with encrypted PDF unlock prompt, **Save unlocked copy**, **last-read page memory**, **bookmarks**, **Normal / Sepia / Night** reading filters, text search, and reflowable Text Mode
+- **Export PDF to Images** (PNG / JPG, custom page range, rendered offline)
+- **Scan PDF** with **Magic Enhance**, **Grayscale**, **Crisp B&W** filters, and safe auto-trim for dark margins
+- Highlight & redact text, search text across PDFs
+- Rotate, crop, organize pages, add page numbers & watermarks
+- Clean or edit PDF metadata
+- Sign with handwritten draw or local `.pfx` / `.p12` digital certificate
+- **Encrypted local vault** (AES-256), optional PIN / Fingerprint app lock, favourites, search & sort
 
 ## Install
 
