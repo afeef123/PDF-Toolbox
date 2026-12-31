@@ -169,6 +169,33 @@ jobs:
                           return@setMethodCallHandler
                       }
                       when (call.method) {
+                          "getPdfInfo" -> {
+                              val path = call.argument<String>("path")
+                              if (path.isNullOrBlank()) {
+                                  result.error("INVALID_ARGS", "Missing PDF path.", null)
+                                  return@setMethodCallHandler
+                              }
+                              toolsExecutor.execute {
+                                  try {
+                                      val info = getPdfInfo(path)
+                                      runOnUiThread {
+                                          if (!isDestroyed) result.success(info)
+                                      }
+                                  } catch (_: SecurityException) {
+                                      runOnUiThread {
+                                          if (!isDestroyed) {
+                                              result.error("PASSWORD_PROTECTED", "PDF is password-protected.", null)
+                                          }
+                                      }
+                                  } catch (e: Exception) {
+                                      runOnUiThread {
+                                          if (!isDestroyed) {
+                                              result.error("PDF_INFO_FAILED", e.message ?: "Could not inspect PDF.", null)
+                                          }
+                                      }
+                                  }
+                              }
+                          }
                           "renderPdfToImages" -> {
                               val path = call.argument<String>("path")
                               val outputDir = call.argument<String>("outputDir")
@@ -518,6 +545,57 @@ jobs:
                       }
                   }
                   return created
+              }
+
+              private fun getPdfInfo(inputPath: String): Map<String, Any> {
+                  val inFile = File(inputPath)
+                  if (!inFile.exists()) {
+                      throw IllegalArgumentException("PDF file not found.")
+                  }
+                  var pfd: ParcelFileDescriptor? = null
+                  var renderer: PdfRenderer? = null
+                  try {
+                      pfd = ParcelFileDescriptor.open(inFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                      renderer = PdfRenderer(pfd)
+                      val total = renderer.pageCount
+                      if (total <= 0) {
+                          throw IllegalStateException("PDF has no pages.")
+                      }
+                      val widths = ArrayList<Double>(total)
+                      val heights = ArrayList<Double>(total)
+                      val ratios = ArrayList<Double>(total)
+                      for (idx in 0 until total) {
+                          var page: PdfRenderer.Page? = null
+                          try {
+                              page = renderer.openPage(idx)
+                              val w = page.width.toDouble().coerceAtLeast(1.0)
+                              val h = page.height.toDouble().coerceAtLeast(1.0)
+                              widths.add(w)
+                              heights.add(h)
+                              ratios.add((w / h).coerceIn(0.2, 5.0))
+                          } finally {
+                              try {
+                                  page?.close()
+                              } catch (_: Exception) {
+                              }
+                          }
+                      }
+                      return mapOf(
+                          "pageCount" to total,
+                          "widths" to widths,
+                          "heights" to heights,
+                          "ratios" to ratios
+                      )
+                  } finally {
+                      try {
+                          renderer?.close()
+                      } catch (_: Exception) {
+                      }
+                      try {
+                          pfd?.close()
+                      } catch (_: Exception) {
+                      }
+                  }
               }
 
               private fun renderPdfToImages(
