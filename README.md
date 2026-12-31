@@ -30,8 +30,9 @@ Create, edit, and share PDFs offline on Android. Convert photos or text into a P
 - Compress PDF files with size estimates
 - Share or save finished PDFs from your device
 
-### Advanced tools (15)
+### Advanced tools (16)
 - **Built-in PDF Reader** — fast local rendering, **Auto Scroll** (adjustable `0.5x–3x` speed, battery-safe pause), **Read Aloud** (offline Android TTS Audio Mode with speed control & auto-advance), **4 reading themes** (`Light`, `Sepia`, `Eye Comfort`, `Dark`), **Vertical & Horizontal** scrolling, pinch-to-zoom, **page thumbnails**, **table of contents (TOC)**, **Smart Search** with highlights, **bookmarks & last-read page memory**, encrypted PDF unlock prompt, **Save unlocked copy**, and reflowable Text Mode
+- **Edit / Fill PDF (Add Text & Details)** — tap anywhere to place Name, Date, Phone, Address, quick chips (`Today`, `✓`, `✗`), drag to reposition, customize size/color/bold, undo, supports both **English vector text** and **Malayalam / Unicode**, saves as a new copy without overwriting the original
 - **Export PDF to Images** (PNG / JPG, custom page range, rendered offline)
 - **Scan PDF** with **Magic Enhance**, **Grayscale**, **Crisp B&W** filters, and safe auto-trim for dark margins
 - Highlight & redact text, search text across PDFs
