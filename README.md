@@ -31,7 +31,7 @@ Create, edit, and share PDFs offline on Android. Convert photos or text into a P
 - Share or save finished PDFs from your device
 
 ### Advanced tools (15)
-- **Built-in PDF Reader** with encrypted PDF unlock prompt, **Save unlocked copy**, **last-read page memory**, **bookmarks**, **Normal / Sepia / Night** reading filters, text search, and reflowable Text Mode
+- **Built-in PDF Reader** — fast local rendering, **Auto Scroll** (adjustable `0.5x–3x` speed, battery-safe pause), **Read Aloud** (offline Android TTS Audio Mode with speed control & auto-advance), **4 reading themes** (`Light`, `Sepia`, `Eye Comfort`, `Dark`), **Vertical & Horizontal** scrolling, pinch-to-zoom, **page thumbnails**, **table of contents (TOC)**, **Smart Search** with highlights, **bookmarks & last-read page memory**, encrypted PDF unlock prompt, **Save unlocked copy**, and reflowable Text Mode
 - **Export PDF to Images** (PNG / JPG, custom page range, rendered offline)
 - **Scan PDF** with **Magic Enhance**, **Grayscale**, **Crisp B&W** filters, and safe auto-trim for dark margins
 - Highlight & redact text, search text across PDFs
@@ -39,6 +39,7 @@ Create, edit, and share PDFs offline on Android. Convert photos or text into a P
 - Clean or edit PDF metadata
 - Sign with handwritten draw or local `.pfx` / `.p12` digital certificate
 - **Encrypted local vault** (AES-256), optional PIN / Fingerprint app lock, favourites, search & sort
+- **Responsive layout** optimized for Android phones, tablets, foldables, and Chromebooks
 
 ## Install
 
