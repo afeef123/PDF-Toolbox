@@ -169,6 +169,28 @@ jobs:
                           return@setMethodCallHandler
                       }
                       when (call.method) {
+                          "detectTextBlocks" -> {
+                              val imagePath = call.argument<String>("imagePath")
+                              val pageIndex = call.argument<Int>("pageIndex") ?: 0
+                              if (imagePath.isNullOrBlank()) {
+                                  result.error("INVALID_ARGS", "Missing image path.", null)
+                                  return@setMethodCallHandler
+                              }
+                              toolsExecutor.execute {
+                                  try {
+                                      val blocks = detectTextBlocksFromImage(imagePath, pageIndex)
+                                      runOnUiThread {
+                                          if (!isDestroyed) result.success(blocks)
+                                      }
+                                  } catch (e: Exception) {
+                                      runOnUiThread {
+                                          if (!isDestroyed) {
+                                              result.error("DETECT_FAILED", e.message ?: "Could not detect text blocks.", null)
+                                          }
+                                      }
+                                  }
+                              }
+                          }
                           "getPdfInfo" -> {
                               val path = call.argument<String>("path")
                               if (path.isNullOrBlank()) {
@@ -545,6 +567,174 @@ jobs:
                       }
                   }
                   return created
+              }
+
+              private fun detectTextBlocksFromImage(
+                  imagePath: String,
+                  pageIndex: Int
+              ): List<Map<String, Any>> {
+                  val file = File(imagePath)
+                  if (!file.exists()) return emptyList()
+
+                  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                  BitmapFactory.decodeFile(imagePath, bounds)
+                  if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return emptyList()
+
+                  var sample = 1
+                  while (bounds.outWidth / sample > 1100) {
+                      sample *= 2
+                  }
+                  val opts = BitmapFactory.Options().apply {
+                      inSampleSize = sample
+                      inPreferredConfig = Bitmap.Config.ARGB_8888
+                  }
+                  val bmp = BitmapFactory.decodeFile(imagePath, opts) ?: return emptyList()
+                  try {
+                      val w = bmp.width
+                      val h = bmp.height
+                      if (w < 40 || h < 40) return emptyList()
+                      val pixels = IntArray(w * h)
+                      bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+
+                      val bgSamples = ArrayList<Int>(400)
+                      val gxStep = max(1, w / 20)
+                      val gyStep = max(1, h / 20)
+                      var gy = gyStep / 2
+                      while (gy < h) {
+                          var gx = gxStep / 2
+                          while (gx < w) {
+                              val p = pixels[gy * w + gx]
+                              val r = (p shr 16) and 0xFF
+                              val g = (p shr 8) and 0xFF
+                              val b = p and 0xFF
+                              bgSamples.add((r * 30 + g * 59 + b * 11) / 100)
+                              gx += gxStep
+                          }
+                          gy += gyStep
+                      }
+                      bgSamples.sort()
+                      val bgLum = if (bgSamples.isNotEmpty()) bgSamples[bgSamples.size / 2] else 250
+                      val inkThreshold = min(bgLum - 52, 168).coerceAtLeast(45)
+
+                      val ink = BooleanArray(w * h)
+                      val rowCount = IntArray(h)
+                      for (y in 0 until h) {
+                          var rc = 0
+                          val rowOff = y * w
+                          for (x in 0 until w) {
+                              val p = pixels[rowOff + x]
+                              val r = (p shr 16) and 0xFF
+                              val g = (p shr 8) and 0xFF
+                              val b = p and 0xFF
+                              val lum = (r * 30 + g * 59 + b * 11) / 100
+                              if (lum < inkThreshold) {
+                                  ink[rowOff + x] = true
+                                  rc++
+                              }
+                          }
+                          rowCount[y] = rc
+                      }
+
+                      val maxRuleRow = (w * 0.62).roundToInt()
+                      val maxBandH = max(18, (h * 0.08).roundToInt())
+                      val result = ArrayList<Map<String, Any>>()
+                      var y = 0
+                      while (y < h && result.size < 350) {
+                          if (rowCount[y] < 2 || rowCount[y] > maxRuleRow) {
+                              y++
+                              continue
+                          }
+                          val y0 = y
+                          while (y < h && rowCount[y] >= 2 && rowCount[y] <= maxRuleRow) {
+                              y++
+                          }
+                          val y1 = y - 1
+                          val bandH = y1 - y0 + 1
+                          if (bandH < 4 || bandH > maxBandH) continue
+
+                          val colHasInk = BooleanArray(w)
+                          for (x in 0 until w) {
+                              for (ry in y0..y1) {
+                                  if (ink[ry * w + x]) {
+                                      colHasInk[x] = true
+                                      break
+                                  }
+                              }
+                          }
+                          val maxGap = max(6, (bandH * 0.65).roundToInt())
+                          var x = 0
+                          while (x < w && result.size < 350) {
+                              if (!colHasInk[x]) {
+                                  x++
+                                  continue
+                              }
+                              val rx0 = x
+                              var rx1 = x
+                              var gap = 0
+                              while (x < w) {
+                                  if (colHasInk[x]) {
+                                      rx1 = x
+                                      gap = 0
+                                  } else {
+                                      gap++
+                                      if (gap > maxGap) break
+                                  }
+                                  x++
+                              }
+                              val runW = rx1 - rx0 + 1
+                              if (runW < 5 || runW > (w * 0.92).roundToInt()) continue
+
+                              var ty0 = y1
+                              var ty1 = y0
+                              var inkPx = 0
+                              for (ry in y0..y1) {
+                                  val rowOff = ry * w
+                                  var found = false
+                                  for (cx in rx0..rx1) {
+                                      if (ink[rowOff + cx]) {
+                                          inkPx++
+                                          found = true
+                                      }
+                                  }
+                                  if (found) {
+                                      if (ry < ty0) ty0 = ry
+                                      if (ry > ty1) ty1 = ry
+                                  }
+                              }
+                              val tightH = ty1 - ty0 + 1
+                              if (tightH < 5) continue
+                              val density = inkPx.toDouble() / (runW.toDouble() * tightH.toDouble())
+                              if (density > 0.62 && tightH > 14) continue
+                              if (tightH > (h * 0.055).roundToInt() && density > 0.42) continue
+                              if (tightH <= 3 && runW > 30) continue
+
+                              val refHeightPt = 595.0 * (h.toDouble() / w.toDouble())
+                              val estFontSize = ((tightH.toDouble() / h.toDouble()) * refHeightPt * 1.15)
+                                  .coerceIn(7.0, 38.0)
+
+                              val xRatio = (rx0.toDouble() / w.toDouble()).coerceIn(0.0, 0.99)
+                              val yRatio = (ty0.toDouble() / h.toDouble()).coerceIn(0.0, 0.99)
+                              val wRatio = (runW.toDouble() / w.toDouble()).coerceIn(0.008, 1.0 - xRatio)
+                              val hRatio = (tightH.toDouble() / h.toDouble()).coerceIn(0.008, 1.0 - yRatio)
+
+                              result.add(
+                                  mapOf(
+                                      "id" to "v${pageIndex}_${result.size}",
+                                      "pageIndex" to pageIndex,
+                                      "xRatio" to xRatio,
+                                      "yRatio" to yRatio,
+                                      "widthRatio" to wRatio,
+                                      "heightRatio" to hRatio,
+                                      "fontSize" to estFontSize,
+                                      "bold" to (density > 0.30)
+                                  )
+                              )
+                          }
+                      }
+                      return result
+                  } finally {
+                      bmp.recycle()
+                  }
               }
 
               private fun getPdfInfo(inputPath: String): Map<String, Any> {
